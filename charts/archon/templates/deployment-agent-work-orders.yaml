@@ -1,0 +1,171 @@
+{{- if .Values.components.agentWorkOrders.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "archon.componentName" (dict "root" . "name" "agent-work-orders") }}
+  labels:
+{{ include "archon.labels" . | indent 4 }}
+spec:
+  replicas: {{ .Values.components.agentWorkOrders.replicaCount }}
+  selector:
+    matchLabels:
+{{ include "archon.selectorLabels" (dict "root" . "name" "agent-work-orders") | indent 6 }}
+  template:
+    metadata:
+      labels:
+{{ include "archon.selectorLabels" (dict "root" . "name" "agent-work-orders") | indent 8 }}
+{{- if or .Values.global.podLabels .Values.components.agentWorkOrders.podLabels }}
+{{ toYaml (merge (default dict .Values.global.podLabels) (default dict .Values.components.agentWorkOrders.podLabels)) | indent 8 }}
+{{- end }}
+      annotations:
+{{- if or .Values.global.podAnnotations .Values.components.agentWorkOrders.podAnnotations }}
+{{ toYaml (merge (default dict .Values.global.podAnnotations) (default dict .Values.components.agentWorkOrders.podAnnotations)) | indent 8 }}
+{{- else }}
+        {}
+{{- end }}
+    spec:
+      serviceAccountName: {{ include "archon.serviceAccountName" . }}
+{{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+{{- range .Values.global.imagePullSecrets }}
+        - name: {{ .name }}
+{{- end }}
+{{- end }}
+      securityContext:
+{{- if .Values.global.podSecurityContext }}
+{{ toYaml .Values.global.podSecurityContext | indent 8 }}
+{{- else }}
+        {}
+{{- end }}
+{{- if .Values.global.nodeSelector }}
+      nodeSelector:
+{{ toYaml .Values.global.nodeSelector | indent 8 }}
+{{- end }}
+{{- if .Values.global.affinity }}
+      affinity:
+{{ toYaml .Values.global.affinity | indent 8 }}
+{{- end }}
+{{- if .Values.global.tolerations }}
+      tolerations:
+{{ toYaml .Values.global.tolerations | indent 8 }}
+{{- end }}
+{{- if .Values.global.topologySpreadConstraints }}
+      topologySpreadConstraints:
+{{ toYaml .Values.global.topologySpreadConstraints | indent 8 }}
+{{- end }}
+      containers:
+        - name: agent-work-orders
+          image: {{ include "archon.image" (dict "root" . "image" .Values.components.agentWorkOrders.image) }}
+          imagePullPolicy: {{ .Values.components.agentWorkOrders.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.components.agentWorkOrders.service.port }}
+              name: http
+          env:
+            - name: SUPABASE_URL
+              value: {{ required "global.supabase.url is required" .Values.global.supabase.url | quote }}
+{{ include "archon.supabaseServiceKeyEnv" . | indent 12 }}
+            - name: SERVICE_DISCOVERY_MODE
+              value: {{ default "kubernetes" .Values.global.serviceDiscoveryMode | quote }}
+            - name: LOG_LEVEL
+              value: {{ default "INFO" .Values.global.logLevel | quote }}
+            - name: AGENT_WORK_ORDERS_PORT
+              value: {{ .Values.components.agentWorkOrders.service.port | quote }}
+            - name: ENABLE_AGENT_WORK_ORDERS
+              value: {{ ternary "true" "false" .Values.components.agentWorkOrders.env.enableService | quote }}
+            - name: STATE_STORAGE_TYPE
+              value: {{ default "supabase" .Values.components.agentWorkOrders.env.stateStorageType | quote }}
+            - name: ARCHON_SERVER_URL
+              value: {{ printf "http://%s:%v" (include "archon.componentName" (dict "root" . "name" "server")) .Values.components.server.service.port | quote }}
+            - name: ARCHON_MCP_URL
+              value: {{ printf "http://%s:%v" (include "archon.componentName" (dict "root" . "name" "mcp")) .Values.components.mcp.service.port | quote }}
+            - name: ARCHON_SERVER_PORT
+              value: {{ .Values.components.server.service.port | quote }}
+            - name: ARCHON_MCP_PORT
+              value: {{ .Values.components.mcp.service.port | quote }}
+            - name: CLAUDE_CLI_PATH
+              value: {{ default "claude" .Values.components.agentWorkOrders.env.claudeCliPath | quote }}
+            - name: GH_CLI_PATH
+              value: {{ default "gh" .Values.components.agentWorkOrders.env.ghCliPath | quote }}
+          {{- $creds := .Values.global.credentials -}}
+          {{- $credSecretName := default (printf "%s-credentials" (include "archon.fullname" .)) $creds.secretName -}}
+          {{- if or $creds.openaiApiKey $creds.secretName }}
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credSecretName }}
+                  key: OPENAI_API_KEY
+                  optional: true
+          {{- end }}
+          {{- if or $creds.anthropicApiKey $creds.secretName }}
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credSecretName }}
+                  key: ANTHROPIC_API_KEY
+                  optional: true
+          {{- end }}
+          {{- if or $creds.claudeCodeOAuthToken $creds.secretName }}
+            - name: CLAUDE_CODE_OAUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credSecretName }}
+                  key: CLAUDE_CODE_OAUTH_TOKEN
+                  optional: true
+          {{- end }}
+          {{- if or $creds.githubPatToken $creds.secretName }}
+            - name: GITHUB_PAT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credSecretName }}
+                  key: GITHUB_PAT_TOKEN
+                  optional: true
+          {{- end }}
+          {{- if or $creds.logfireToken $creds.secretName }}
+            - name: LOGFIRE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credSecretName }}
+                  key: LOGFIRE_TOKEN
+                  optional: true
+          {{- end }}
+          {{- if .Values.components.agentWorkOrders.env.extra }}
+{{ toYaml .Values.components.agentWorkOrders.env.extra | indent 12 }}
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 25
+            periodSeconds: 20
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 45
+            periodSeconds: 30
+          resources:
+{{- if .Values.components.agentWorkOrders.resources }}
+{{ toYaml .Values.components.agentWorkOrders.resources | indent 12 }}
+{{- else }}
+            {}
+{{- end }}
+{{- if .Values.global.securityContext }}
+          securityContext:
+{{ toYaml .Values.global.securityContext | indent 12 }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "archon.componentName" (dict "root" . "name" "agent-work-orders") }}
+  labels:
+{{ include "archon.labels" . | indent 4 }}
+spec:
+  type: {{ .Values.components.agentWorkOrders.service.type }}
+  selector:
+{{ include "archon.selectorLabels" (dict "root" . "name" "agent-work-orders") | indent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.components.agentWorkOrders.service.port }}
+      targetPort: http
+{{- end }}

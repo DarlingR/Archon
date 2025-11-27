@@ -1,0 +1,165 @@
+# Global configuration shared across components
+# Customize these values rather than editing templates.
+global:
+  nameOverride: ""
+  fullnameOverride: ""
+
+  # Optional registry prefix applied to every image repository
+  imageRegistry: ""
+
+  # Common image pull secrets for private registries
+  imagePullSecrets: []
+  # - name: regcred
+
+  # Kubernetes service account settings
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+
+  # Common pod metadata
+  podAnnotations: {}
+  podLabels: {}
+
+  podSecurityContext: {}
+  securityContext: {}
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+
+  # Shared runtime configuration
+  serviceDiscoveryMode: kubernetes
+  logLevel: INFO
+
+  # Supabase configuration (required)
+  supabase:
+    # Full Supabase URL (e.g., https://xyzcompany.supabase.co)
+    url: ""
+    # Provide the service key directly or reference an existing secret
+    serviceKey: ""
+    existingSecret: ""
+    existingSecretKey: SUPABASE_SERVICE_KEY
+
+  # Optional shared credentials stored in a central secret
+  credentials:
+    create: true
+    secretName: ""
+    openaiApiKey: ""
+    anthropicApiKey: ""
+    claudeCodeOAuthToken: ""
+    githubPatToken: ""
+    logfireToken: ""
+
+components:
+  server:
+    enabled: true
+    replicaCount: 1
+    image:
+      repository: archon-server
+      tag: latest
+      pullPolicy: IfNotPresent
+    service:
+      type: ClusterIP
+      port: 8181
+    ingress:
+      enabled: false
+      className: ""
+      annotations: {}
+      hosts:
+        - host: archon.example.com
+          paths:
+            - path: /
+              pathType: Prefix
+      tls: []
+    env:
+      agentsEnabled: false
+      host: ""
+      extra: []
+    resources: {}
+    podAnnotations: {}
+    podLabels: {}
+
+  mcp:
+    enabled: true
+    replicaCount: 1
+    image:
+      repository: archon-mcp
+      tag: latest
+      pullPolicy: IfNotPresent
+    service:
+      type: ClusterIP
+      port: 8051
+    env:
+      transport: sse
+      extra: []
+    resources: {}
+    podAnnotations: {}
+    podLabels: {}
+
+  agents:
+    enabled: false
+    replicaCount: 1
+    image:
+      repository: archon-agents
+      tag: latest
+      pullPolicy: IfNotPresent
+    service:
+      type: ClusterIP
+      port: 8052
+    env:
+      extra: []
+    resources: {}
+    podAnnotations: {}
+    podLabels: {}
+
+  agentWorkOrders:
+    enabled: false
+    replicaCount: 1
+    image:
+      repository: archon-agent-work-orders
+      tag: latest
+      pullPolicy: IfNotPresent
+    service:
+      type: ClusterIP
+      port: 8053
+    env:
+      enableService: true
+      stateStorageType: supabase
+      claudeCliPath: claude
+      ghCliPath: gh
+      extra: []
+    resources: {}
+    podAnnotations: {}
+    podLabels: {}
+
+  frontend:
+    enabled: true
+    replicaCount: 1
+    image:
+      repository: archon-frontend
+      tag: latest
+      pullPolicy: IfNotPresent
+    service:
+      type: ClusterIP
+      port: 3737
+    ingress:
+      enabled: false
+      className: ""
+      annotations: {}
+      hosts:
+        - host: ui.archon.example.com
+          paths:
+            - path: /
+              pathType: Prefix
+      tls: []
+    env:
+      viteApiUrl: ""
+      allowedHosts: ""
+      showDevtools: false
+      prod: false
+      extra: []
+    resources: {}
+    podAnnotations: {}
+    podLabels: {}
