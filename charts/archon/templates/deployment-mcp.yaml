@@ -1,0 +1,133 @@
+{{- if .Values.components.mcp.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "archon.componentName" (dict "root" . "name" "mcp") }}
+  labels:
+{{ include "archon.labels" . | indent 4 }}
+spec:
+  replicas: {{ .Values.components.mcp.replicaCount }}
+  selector:
+    matchLabels:
+{{ include "archon.selectorLabels" (dict "root" . "name" "mcp") | indent 6 }}
+  template:
+    metadata:
+      labels:
+{{ include "archon.selectorLabels" (dict "root" . "name" "mcp") | indent 8 }}
+{{- if or .Values.global.podLabels .Values.components.mcp.podLabels }}
+{{ toYaml (merge (default dict .Values.global.podLabels) (default dict .Values.components.mcp.podLabels)) | indent 8 }}
+{{- end }}
+      annotations:
+{{- if or .Values.global.podAnnotations .Values.components.mcp.podAnnotations }}
+{{ toYaml (merge (default dict .Values.global.podAnnotations) (default dict .Values.components.mcp.podAnnotations)) | indent 8 }}
+{{- else }}
+        {}
+{{- end }}
+    spec:
+      serviceAccountName: {{ include "archon.serviceAccountName" . }}
+{{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+{{- range .Values.global.imagePullSecrets }}
+        - name: {{ .name }}
+{{- end }}
+{{- end }}
+      securityContext:
+{{- if .Values.global.podSecurityContext }}
+{{ toYaml .Values.global.podSecurityContext | indent 8 }}
+{{- else }}
+        {}
+{{- end }}
+{{- if .Values.global.nodeSelector }}
+      nodeSelector:
+{{ toYaml .Values.global.nodeSelector | indent 8 }}
+{{- end }}
+{{- if .Values.global.affinity }}
+      affinity:
+{{ toYaml .Values.global.affinity | indent 8 }}
+{{- end }}
+{{- if .Values.global.tolerations }}
+      tolerations:
+{{ toYaml .Values.global.tolerations | indent 8 }}
+{{- end }}
+{{- if .Values.global.topologySpreadConstraints }}
+      topologySpreadConstraints:
+{{ toYaml .Values.global.topologySpreadConstraints | indent 8 }}
+{{- end }}
+      containers:
+        - name: mcp
+          image: {{ include "archon.image" (dict "root" . "image" .Values.components.mcp.image) }}
+          imagePullPolicy: {{ .Values.components.mcp.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.components.mcp.service.port }}
+              name: http
+          env:
+            - name: SUPABASE_URL
+              value: {{ required "global.supabase.url is required" .Values.global.supabase.url | quote }}
+{{ include "archon.supabaseServiceKeyEnv" . | indent 12 }}
+            - name: SERVICE_DISCOVERY_MODE
+              value: {{ default "kubernetes" .Values.global.serviceDiscoveryMode | quote }}
+            - name: LOG_LEVEL
+              value: {{ default "INFO" .Values.global.logLevel | quote }}
+            - name: ARCHON_MCP_PORT
+              value: {{ .Values.components.mcp.service.port | quote }}
+            - name: ARCHON_SERVER_PORT
+              value: {{ .Values.components.server.service.port | quote }}
+            - name: ARCHON_AGENTS_PORT
+              value: {{ .Values.components.agents.service.port | quote }}
+            - name: TRANSPORT
+              value: {{ default "sse" .Values.components.mcp.env.transport | quote }}
+            - name: API_SERVICE_URL
+              value: {{ printf "http://%s:%v" (include "archon.componentName" (dict "root" . "name" "server")) .Values.components.server.service.port | quote }}
+            - name: AGENTS_ENABLED
+              value: {{ ternary "true" "false" (or .Values.components.agents.enabled .Values.components.server.env.agentsEnabled) | quote }}
+            - name: AGENTS_SERVICE_URL
+              value: {{ printf "http://%s:%v" (include "archon.componentName" (dict "root" . "name" "agents")) .Values.components.agents.service.port | quote }}
+          {{- $creds := .Values.global.credentials -}}
+          {{- $credSecretName := default (printf "%s-credentials" (include "archon.fullname" .)) $creds.secretName -}}
+          {{- if or $creds.logfireToken $creds.secretName }}
+            - name: LOGFIRE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credSecretName }}
+                  key: LOGFIRE_TOKEN
+                  optional: true
+          {{- end }}
+          {{- if .Values.components.mcp.env.extra }}
+{{ toYaml .Values.components.mcp.env.extra | indent 12 }}
+          {{- end }}
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 40
+            periodSeconds: 30
+          resources:
+{{- if .Values.components.mcp.resources }}
+{{ toYaml .Values.components.mcp.resources | indent 12 }}
+{{- else }}
+            {}
+{{- end }}
+{{- if .Values.global.securityContext }}
+          securityContext:
+{{ toYaml .Values.global.securityContext | indent 12 }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "archon.componentName" (dict "root" . "name" "mcp") }}
+  labels:
+{{ include "archon.labels" . | indent 4 }}
+spec:
+  type: {{ .Values.components.mcp.service.type }}
+  selector:
+{{ include "archon.selectorLabels" (dict "root" . "name" "mcp") | indent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.components.mcp.service.port }}
+      targetPort: http
+{{- end }}

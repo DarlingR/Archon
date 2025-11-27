@@ -1,0 +1,141 @@
+{{- if .Values.components.server.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "archon.componentName" (dict "root" . "name" "server") }}
+  labels:
+{{ include "archon.labels" . | indent 4 }}
+spec:
+  replicas: {{ .Values.components.server.replicaCount }}
+  selector:
+    matchLabels:
+{{ include "archon.selectorLabels" (dict "root" . "name" "server") | indent 6 }}
+  template:
+    metadata:
+      labels:
+{{ include "archon.selectorLabels" (dict "root" . "name" "server") | indent 8 }}
+{{- if or .Values.global.podLabels .Values.components.server.podLabels }}
+{{ toYaml (merge (default dict .Values.global.podLabels) (default dict .Values.components.server.podLabels)) | indent 8 }}
+{{- end }}
+      annotations:
+{{- if or .Values.global.podAnnotations .Values.components.server.podAnnotations }}
+{{ toYaml (merge (default dict .Values.global.podAnnotations) (default dict .Values.components.server.podAnnotations)) | indent 8 }}
+{{- else }}
+        {}
+{{- end }}
+    spec:
+      serviceAccountName: {{ include "archon.serviceAccountName" . }}
+{{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+{{- range .Values.global.imagePullSecrets }}
+        - name: {{ .name }}
+{{- end }}
+{{- end }}
+      securityContext:
+{{- if .Values.global.podSecurityContext }}
+{{ toYaml .Values.global.podSecurityContext | indent 8 }}
+{{- else }}
+        {}
+{{- end }}
+{{- if .Values.global.nodeSelector }}
+      nodeSelector:
+{{ toYaml .Values.global.nodeSelector | indent 8 }}
+{{- end }}
+{{- if .Values.global.affinity }}
+      affinity:
+{{ toYaml .Values.global.affinity | indent 8 }}
+{{- end }}
+{{- if .Values.global.tolerations }}
+      tolerations:
+{{ toYaml .Values.global.tolerations | indent 8 }}
+{{- end }}
+{{- if .Values.global.topologySpreadConstraints }}
+      topologySpreadConstraints:
+{{ toYaml .Values.global.topologySpreadConstraints | indent 8 }}
+{{- end }}
+      containers:
+        - name: server
+          image: {{ include "archon.image" (dict "root" . "image" .Values.components.server.image) }}
+          imagePullPolicy: {{ .Values.components.server.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.components.server.service.port }}
+              name: http
+          env:
+            - name: SUPABASE_URL
+              value: {{ required "global.supabase.url is required" .Values.global.supabase.url | quote }}
+{{ include "archon.supabaseServiceKeyEnv" . | indent 12 }}
+            - name: SERVICE_DISCOVERY_MODE
+              value: {{ default "kubernetes" .Values.global.serviceDiscoveryMode | quote }}
+            - name: LOG_LEVEL
+              value: {{ default "INFO" .Values.global.logLevel | quote }}
+            - name: ARCHON_SERVER_PORT
+              value: {{ .Values.components.server.service.port | quote }}
+            - name: ARCHON_MCP_PORT
+              value: {{ .Values.components.mcp.service.port | quote }}
+            - name: ARCHON_AGENTS_PORT
+              value: {{ .Values.components.agents.service.port | quote }}
+            - name: AGENT_WORK_ORDERS_PORT
+              value: {{ .Values.components.agentWorkOrders.service.port | quote }}
+            - name: AGENTS_ENABLED
+              value: {{ ternary "true" "false" .Values.components.server.env.agentsEnabled | quote }}
+            - name: ARCHON_HOST
+              value: {{ default (include "archon.componentName" (dict "root" . "name" "server")) .Values.components.server.env.host | quote }}
+          {{- $creds := .Values.global.credentials -}}
+          {{- $credSecretName := default (printf "%s-credentials" (include "archon.fullname" .)) $creds.secretName -}}
+          {{- if or $creds.openaiApiKey $creds.secretName }}
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credSecretName }}
+                  key: OPENAI_API_KEY
+                  optional: true
+          {{- end }}
+          {{- if or $creds.logfireToken $creds.secretName }}
+            - name: LOGFIRE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credSecretName }}
+                  key: LOGFIRE_TOKEN
+                  optional: true
+          {{- end }}
+          {{- if .Values.components.server.env.extra }}
+{{ toYaml .Values.components.server.env.extra | indent 12 }}
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+{{- if .Values.components.server.resources }}
+{{ toYaml .Values.components.server.resources | indent 12 }}
+{{- else }}
+            {}
+{{- end }}
+{{- if .Values.global.securityContext }}
+          securityContext:
+{{ toYaml .Values.global.securityContext | indent 12 }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "archon.componentName" (dict "root" . "name" "server") }}
+  labels:
+{{ include "archon.labels" . | indent 4 }}
+spec:
+  type: {{ .Values.components.server.service.type }}
+  selector:
+{{ include "archon.selectorLabels" (dict "root" . "name" "server") | indent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.components.server.service.port }}
+      targetPort: http
+{{- end }}

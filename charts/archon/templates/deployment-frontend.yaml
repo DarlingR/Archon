@@ -1,0 +1,120 @@
+{{- if .Values.components.frontend.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "archon.componentName" (dict "root" . "name" "frontend") }}
+  labels:
+{{ include "archon.labels" . | indent 4 }}
+spec:
+  replicas: {{ .Values.components.frontend.replicaCount }}
+  selector:
+    matchLabels:
+{{ include "archon.selectorLabels" (dict "root" . "name" "frontend") | indent 6 }}
+  template:
+    metadata:
+      labels:
+{{ include "archon.selectorLabels" (dict "root" . "name" "frontend") | indent 8 }}
+{{- if or .Values.global.podLabels .Values.components.frontend.podLabels }}
+{{ toYaml (merge (default dict .Values.global.podLabels) (default dict .Values.components.frontend.podLabels)) | indent 8 }}
+{{- end }}
+      annotations:
+{{- if or .Values.global.podAnnotations .Values.components.frontend.podAnnotations }}
+{{ toYaml (merge (default dict .Values.global.podAnnotations) (default dict .Values.components.frontend.podAnnotations)) | indent 8 }}
+{{- else }}
+        {}
+{{- end }}
+    spec:
+      serviceAccountName: {{ include "archon.serviceAccountName" . }}
+{{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+{{- range .Values.global.imagePullSecrets }}
+        - name: {{ .name }}
+{{- end }}
+{{- end }}
+      securityContext:
+{{- if .Values.global.podSecurityContext }}
+{{ toYaml .Values.global.podSecurityContext | indent 8 }}
+{{- else }}
+        {}
+{{- end }}
+{{- if .Values.global.nodeSelector }}
+      nodeSelector:
+{{ toYaml .Values.global.nodeSelector | indent 8 }}
+{{- end }}
+{{- if .Values.global.affinity }}
+      affinity:
+{{ toYaml .Values.global.affinity | indent 8 }}
+{{- end }}
+{{- if .Values.global.tolerations }}
+      tolerations:
+{{ toYaml .Values.global.tolerations | indent 8 }}
+{{- end }}
+{{- if .Values.global.topologySpreadConstraints }}
+      topologySpreadConstraints:
+{{ toYaml .Values.global.topologySpreadConstraints | indent 8 }}
+{{- end }}
+      containers:
+        - name: frontend
+          image: {{ include "archon.image" (dict "root" . "image" .Values.components.frontend.image) }}
+          imagePullPolicy: {{ .Values.components.frontend.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.components.frontend.service.port }}
+              name: http
+          env:
+            - name: VITE_API_URL
+              value: {{ default (printf "http://%s:%v" (include "archon.componentName" (dict "root" . "name" "server")) .Values.components.server.service.port) .Values.components.frontend.env.viteApiUrl | quote }}
+            - name: VITE_ARCHON_SERVER_PORT
+              value: {{ .Values.components.server.service.port | quote }}
+            - name: ARCHON_SERVER_PORT
+              value: {{ .Values.components.server.service.port | quote }}
+            - name: HOST
+              value: {{ include "archon.componentName" (dict "root" . "name" "server") | quote }}
+            - name: PROD
+              value: {{ ternary "true" "false" .Values.components.frontend.env.prod | quote }}
+            - name: VITE_ALLOWED_HOSTS
+              value: {{ default "" .Values.components.frontend.env.allowedHosts | quote }}
+            - name: VITE_SHOW_DEVTOOLS
+              value: {{ ternary "true" "false" .Values.components.frontend.env.showDevtools | quote }}
+            - name: DOCKER_ENV
+              value: "true"
+          {{- if .Values.components.frontend.env.extra }}
+{{ toYaml .Values.components.frontend.env.extra | indent 12 }}
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+{{- if .Values.components.frontend.resources }}
+{{ toYaml .Values.components.frontend.resources | indent 12 }}
+{{- else }}
+            {}
+{{- end }}
+{{- if .Values.global.securityContext }}
+          securityContext:
+{{ toYaml .Values.global.securityContext | indent 12 }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "archon.componentName" (dict "root" . "name" "frontend") }}
+  labels:
+{{ include "archon.labels" . | indent 4 }}
+spec:
+  type: {{ .Values.components.frontend.service.type }}
+  selector:
+{{ include "archon.selectorLabels" (dict "root" . "name" "frontend") | indent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.components.frontend.service.port }}
+      targetPort: http
+{{- end }}
